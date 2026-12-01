@@ -60,7 +60,7 @@ agent_created: true
 - 要点 1
 - 要点 2
 
-**修改文件：** `A.cpp`, `B.h`, `docs/CHANGELOG.md`
+**修改文件：** `A.cpp`, `B.h`, `docus/CHANGELOG.md`
 
 <a id="v1.3.5"></a>
 ## [V1.3.5] - 2026-11-17
@@ -126,16 +126,16 @@ BUILD_DATE=2026-11-19
 
 ```bash
 # 锚点数 == 版本小节数（每个版本各 1 个）
-grep -c '<a id="v' docs/CHANGELOG.md
-grep -c '^## \[V' docs/CHANGELOG.md
+grep -c '<a id="v' docus/CHANGELOG.md
+grep -c '^## \[V' docus/CHANGELOG.md
 
 # 逐版本核对：版本号从正文动态提取，不写死；每行应 anchor=1 section=1
-grep '^## \[V' docs/CHANGELOG.md \
+grep '^## \[V' docus/CHANGELOG.md \
   | sed -E 's/^## \[(V[0-9.]+)\].*/\1/' \
   | sort -uV \
   | while read -r V; do
       v=$(printf '%s' "$V" | tr 'A-Z' 'a-z')
-      echo "$V anchor=$(grep -c "<a id=\"$v\"></a>" docs/CHANGELOG.md) section=$(grep -c "^## \[$V\]" docs/CHANGELOG.md)"
+      echo "$V anchor=$(grep -c "<a id=\"$v\"></a>" docus/CHANGELOG.md) section=$(grep -c "^## \[$V\]" docus/CHANGELOG.md)"
     done
 ```
 
@@ -147,13 +147,13 @@ grep '^## \[V' docs/CHANGELOG.md \
 
 ```bash
 # 先预览，确认无误再落盘（推荐）
-python3 scripts/sync_changelog_index.py docs/CHANGELOG.md --dry-run
+python3 scripts/sync_changelog_index.py docus/CHANGELOG.md --dry-run
 
-# 正式重建，写前自动备份为 docs/CHANGELOG.md.bak
-python3 scripts/sync_changelog_index.py docs/CHANGELOG.md --backup
+# 正式重建，写前自动备份为 docus/CHANGELOG.md.bak
+python3 scripts/sync_changelog_index.py docus/CHANGELOG.md --backup
 
 # 不加参数则直接写入
-python3 scripts/sync_changelog_index.py docs/CHANGELOG.md
+python3 scripts/sync_changelog_index.py docus/CHANGELOG.md
 ```
 
 脚本行为：
@@ -181,4 +181,4 @@ python3 scripts/sync_changelog_index.py docs/CHANGELOG.md
 - VERSION 模板：`assets/VERSION-template.txt`
 - 含 git 号的完整示例：`assets/CHANGELOG-example.md`
 - 脚本：`scripts/sync_changelog_index.py`（索引/锚点重建，先看 `--dry-run` 再落盘）
-- 目标文档：由调用方指定路径，默认 `docs/CHANGELOG.md`
+- 目标文档：由调用方指定路径，默认 `docus/CHANGELOG.md`

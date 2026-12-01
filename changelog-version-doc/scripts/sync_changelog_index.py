@@ -3,7 +3,7 @@
 """重建 CHANGELOG 的版本索引与锚点。
 
 用法:
-    python3 sync_changelog_index.py [docs/CHANGELOG.md] [--dry-run] [--backup]
+    python3 sync_changelog_index.py [docus/CHANGELOG.md] [--dry-run] [--backup]
 
 规则:
     - 索引放在 "# CHANGELOG" 之后，表格列为: 版本 | 日期/说明
@@ -42,8 +42,8 @@ def version_key(version):
 
 def parse_args():
     parser = argparse.ArgumentParser(description='重建 CHANGELOG 的版本索引与锚点')
-    parser.add_argument('path', nargs='?', default='docs/CHANGELOG.md',
-                        help='CHANGELOG 文件路径（默认 docs/CHANGELOG.md）')
+    parser.add_argument('path', nargs='?', default='docus/CHANGELOG.md',
+                        help='CHANGELOG 文件路径（默认 docus/CHANGELOG.md）')
     parser.add_argument('--dry-run', action='store_true',
                         help='只打印结果，不写文件')
     parser.add_argument('--backup', action='store_true',
