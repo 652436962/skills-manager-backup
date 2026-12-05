@@ -10,14 +10,14 @@ agent_created: true
 
 在 Linux 上直接通过 `/dev/hidraw` 控制正点原子 DP100 数控电源。协议由 `ATK-DP100DLL(x64)_2.0.dll` 逆向得到，不依赖 Windows DLL、pythonnet、hidapi 或任何第三方 Python 包（仅标准库），可跨项目使用。
 
-配套 CLI：`scripts/dp100.py`。
+配套 CLI：`/home/lechi/.skills-manager/skills/atk-dp100/scripts/dp100.py`。
 
 ## 使用方式
 
-直接描述需求，运行 `scripts/dp100.py` 对应子命令。CLI 位于本 skill 的 `scripts/` 目录：
+直接描述需求，运行 `/home/lechi/.skills-manager/skills/atk-dp100/scripts/dp100.py` 对应子命令。CLI 位于中央仓库 `/home/lechi/.skills-manager/skills/atk-dp100/scripts/` 目录：
 
 ```bash
-SKILL_SCRIPTS="$HOME/.workbuddy/skills/atk-dp100/scripts"
+SKILL_SCRIPTS="/home/lechi/.skills-manager/skills/atk-dp100/scripts"
 python3 "$SKILL_SCRIPTS/dp100.py" <命令> [参数]
 ```
 

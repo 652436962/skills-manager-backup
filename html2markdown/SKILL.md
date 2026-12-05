@@ -47,13 +47,13 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
 
 ```bash
 # 首选：静态站点 / 微信公众号
-python3 ~/.workbuddy/skills/html2markdown/scripts/convert_papermod.py \
+python3 /home/lechi/.skills-manager/skills/html2markdown/scripts/convert_papermod.py \
   --html-file ./article_raw.html \
   --url "文章URL" \
   [--title "文章标题"] [--base https://example.com] [--out 输出文件名.md]
 
 # 兜底：通用正则
-python3 ~/.workbuddy/skills/html2markdown/scripts/convert.py \
+python3 /home/lechi/.skills-manager/skills/html2markdown/scripts/convert.py \
   --html-file ./article_raw.html "文章URL" "输出文件名.md"
 ```
 
@@ -87,11 +87,11 @@ curl -sS -m 60 -H "X-Return-Format: html" -o ./zhihu_html.html \
 # 检查：应为几十~几百 KB，且能 grep 到 class="...RichText..."
 
 # 步骤2: 抽出正文容器 + 清理知乎噪音链接，包成 <div id="js_content">
-python3 ~/.workbuddy/skills/html2markdown/scripts/extract_zhihu.py \
+python3 /home/lechi/.skills-manager/skills/html2markdown/scripts/extract_zhihu.py \
   ./zhihu_html.html ./zhihu_body.html
 
 # 步骤3: 常规结构化转换
-python3 ~/.workbuddy/skills/html2markdown/scripts/convert_papermod.py \
+python3 /home/lechi/.skills-manager/skills/html2markdown/scripts/convert_papermod.py \
   --html-file ./zhihu_body.html --url "文章URL" --out 输出.md
 ```
 

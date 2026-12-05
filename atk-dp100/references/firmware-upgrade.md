@@ -25,7 +25,7 @@
 **不要假定设备版本，先用本 skill 读回来：**
 
 ```bash
-python3 "$HOME/.workbuddy/skills/atk-dp100/scripts/dp100.py" info
+python3 "/home/lechi/.skills-manager/skills/atk-dp100/scripts/dp100.py" info
 ```
 
 输出含 `硬件版本` 与 `APP 版本`；固件升级改的是 **APP 版本**，硬件版本不变。
@@ -129,7 +129,7 @@ python3 "$HOME/.workbuddy/skills/atk-dp100/scripts/dp100.py" info
 升级完成、设备接回 Linux 后：
 
 ```bash
-S="$HOME/.workbuddy/skills/atk-dp100/scripts/dp100.py"
+S="/home/lechi/.skills-manager/skills/atk-dp100/scripts/dp100.py"
 python3 "$S" info
 python3 "$S" --json settings
 python3 "$S" read          # 确认输出仍关闭、VOUT/IOUT = 0
