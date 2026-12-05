@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "fc8227b4-7e35-47f6-8bc2-c6d1c5210071",
+  "path": "oxideterm",
+  "path_key": "oxideterm",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
