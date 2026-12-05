@@ -6,9 +6,9 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "git",
-    "ref": "https://github.com/xingkongliang/skills-manager/tree/main/skills/manage-skills",
-    "subpath": "skills/manage-skills",
-    "branch": "main"
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
   }
 }
