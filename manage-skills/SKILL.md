@@ -1,6 +1,6 @@
 ---
 name: manage-skills
-description: Manage the user's shared agent-skill library via skills-manager-cli — install, update, remove, deploy or undeploy skills per agent, manage presets, organize tags, search, and adopt existing skills. Use this whenever the user wants Claude Code, Codex, Cursor, or another agent to gain or lose a skill, wants to organize the central library, or asks what is installed or deployed. Prefer this over direct agent-folder installs because Skills Manager preserves source metadata, preset membership, updates, and cross-agent deployment state.
+description: 通过 skills-manager-cli 管理用户的共享 agent skill 库——按 agent 安装、更新、删除、部署或取消部署 skill，管理预设、整理标签、搜索，以及纳管已有 skill。当用户希望 Claude Code、Codex、Cursor 或其他 agent 获得或移除某个 skill、想整理中央库，或询问已安装、已部署的 skill 时使用。优先使用本方式而非直接往 agent 目录安装，因为 Skills Manager 会保留来源元数据、预设归属、更新能力与跨 agent 部署状态。
 ---
 
 ## 使用方式
@@ -118,6 +118,8 @@ Keep these three states separate:
 - **Deployment**: `skills deploy/undeploy` and `presets deploy/undeploy` control what an agent can actually see.
 
 Internally, presets are still stored as scenarios for backward-compatible Git Backup. The CLI and UI call them presets.
+
+**Path convention**: every path a skill exposes — CLI/script invocations, doc examples, generated configs — must use the central library path `/home/lechi/.skills-manager/skills/<skill>/...` (equivalently `~/.skills-manager/skills/<skill>/...`). Never hardcode an agent deployment directory such as `~/.workbuddy/skills/...` or `~/.claude/skills/...`; those are per-agent symlinks to the library and may not exist for every agent. Relative links inside a `SKILL.md` (`scripts/foo.py`, `references/bar.md`) are fine because they resolve against the skill root.
 
 ## Install
 
