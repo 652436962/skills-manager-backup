@@ -1,6 +1,6 @@
 ---
-name: dp100-power-supply
-description: 通过 Linux 原生 hidraw 控制正点原子 ATK-DP100 / ATK-MDP100 数控电源（VID 2E3C:AF01），读取设备信息、当前状态、输入电压 VIN / 输出电压 / 输出电流、系统参数、预设组，以及设置输出电压电流、开关输出、读写/调出预设组；另提供固件版本查询与升级指南、升级协议逆向与 hidraw 抓包工具。无需 Windows DLL、pythonnet、hidapi 或第三方 Python 包。触发词：DP100、MDP100、数控电源、ATK-DP100DLL、设置电源输出电压、读取电源输入电压 VIN、开/关电源输出、电源预设组、hidraw 电源控制、DP100 固件升级、APP 版本、V1.4、.atk 固件、刷固件、救砖 BOOT、升级协议、抓包。当用户需要以命令行或脚本方式查询或控制这台 DP100 电源，或询问其固件版本与升级时使用。
+name: atk-dp100
+description: 通过 Linux 原生 hidraw 控制正点原子 ATK-DP100 / ATK-MDP100 数控电源（VID 2E3C:AF01），读取设备信息、当前状态、输入电压 VIN / 输出电压 / 输出电流、系统参数、预设组，以及设置输出电压电流、开关输出、读写/调出预设组；另提供固件版本查询与升级指南。无需 Windows DLL、pythonnet、hidapi 或第三方 Python 包。触发词：DP100、MDP100、数控电源、ATK-DP100DLL、设置电源输出电压、读取电源输入电压 VIN、开/关电源输出、电源预设组、hidraw 电源控制、DP100 固件升级、APP 版本、V1.4、.atk 固件、刷固件、救砖 BOOT。当用户需要以命令行或脚本方式查询或控制这台 DP100 电源，或询问其固件版本与升级时使用。
 agent_created: true
 ---
 
@@ -10,14 +10,14 @@ agent_created: true
 
 在 Linux 上直接通过 `/dev/hidraw` 控制正点原子 DP100 数控电源。协议由 `ATK-DP100DLL(x64)_2.0.dll` 逆向得到，不依赖 Windows DLL、pythonnet、hidapi 或任何第三方 Python 包（仅标准库），可跨项目使用。
 
-配套 CLI：`scripts/dp100.py`；抓包工具：`scripts/hidsnoop.c` + `scripts/parse_snoop.py`。
+配套 CLI：`scripts/dp100.py`。
 
 ## 使用方式
 
 直接描述需求，运行 `scripts/dp100.py` 对应子命令。CLI 位于本 skill 的 `scripts/` 目录：
 
 ```bash
-SKILL_SCRIPTS="$HOME/.workbuddy/skills/dp100-power-supply/scripts"
+SKILL_SCRIPTS="$HOME/.workbuddy/skills/atk-dp100/scripts"
 python3 "$SKILL_SCRIPTS/dp100.py" <命令> [参数]
 ```
 
@@ -50,11 +50,8 @@ python3 "$SKILL_SCRIPTS/dp100.py" <命令> [参数]
 | "关掉电源输出" | `off` |
 | "读/写/切换到预设组 N" | `preset get/set/use N` |
 | "查/改背光、音量、过温过功率保护" | `settings` / `set-settings` |
-| "用脚本取数据" | 加 `--json`，如 `python3 dp100.py --json read` |
 | "DP100 有新固件吗 / 现在什么版本" | `info` 读 APP 版本，对照 `references/firmware-upgrade.md` 的官方版本表 |
 | "怎么升级固件 / 升级成功了吗" | 读 `references/firmware-upgrade.md`；验证用 `info` + `--json settings` |
-| "抓升级包 / 升级协议是什么" | 读 `references/upgrade-protocol.md`（含实测确认的帧序列）；需要时用 `scripts/` 下抓包工具 |
-| "解析 usbmon / pcap 抓包文件" | `scripts/parse_usbmon.py`（usbmon 文本）或 `scripts/parse_usbpcap.py`（USBPcap） |
 
 ## 环境准备
 
@@ -77,20 +74,15 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", ATTRS{idProduct}=="af01", MODE="06
 - **救砖**：拔 Type-C 与 A 口线 → 按住左键 → 插 A 口线 → 松手进 BOOT → 上位机重刷。"进不去菜单"要先刷 V1.2 再刷最新版。
 - 详细步骤、下载地址、OSS 防盗链、文件校验值与实测记录见 `references/firmware-upgrade.md`。
 
-## 升级协议与抓包
+## 升级协议
 
-> **2026-12-05 已完成一次真实升级抓包（usbmon 内核层），协议基本还原完毕。**
+> **2026-12-05 已通过真实升级实测还原升级流程。**
 
 - **升级专用功能码**：`0x11` FIRM_INFO / `0x12` START_TRANS / `0x13` DATA_TRANS / `0x14` END_TRANS / `0x15` DEV_UPGRADE，与常规协议**复用同一帧格式**（`[0xFB/0xFA, func, seq, dlen, data…, CRC16-LE]`）。
 - **实测真实流程**：`0x15`（APP 模式下触发进 BOOT，**第一步**）→ 设备重枚举 → `0x11`（下发 `.atk` 前 32 字节头）→ `0x12`（空帧）→ `0x13` ×1073 包（每包 58 字节、末包 8 字节，共 62184 字节 = `bin_size`，`seq` 单字节循环，每包一 ACK）→ `0x14`（空帧）→ 设备重枚举回 APP。
 - **实测推翻的静态推测**：固件数据为**明文**（与 `.atk` 逐字节一致，无 AES/字节混淆）、无 SN/License 校验、`0x12/0x13` 带复杂元数据的推测不成立、BOOT 模式 **VID/PID 不变**（仅 USB 地址 `005→006→007`）。
 - `.atk` 头 `dataLen = 0x3A = 58` 即分包大小；`bin_crc16` 算法仍未解（可直接复制官方值）。
-- **抓包工具（`scripts/`）**：
-  - `hidsnoop.c` + `parse_snoop.py`：LD_PRELOAD 用户态，需在上位机**启动前**注入，零 root、帧最干净。
-  - `parse_usbmon.py`：解析 usbmon 文本 `3u` 日志，含 32 字节截断兼容、`--stats`/`--func`/`--hex`；**上位机已运行或需覆盖 BOOT 重枚举时用**（实测即此方案）。
-  - `parse_usbpcap.py`：解析 Windows USBPcap 的 `.pcap`。
-  - usbmon 命令：`pkexec sh -c "modprobe usbmon; exec cat /sys/kernel/debug/usb/usbmon/3u" > cap.txt`（总线号以 `udevadm` 的 `busnum` 为准）。
-- 完整实测帧字节、数据结构修正、差异对照见 `references/upgrade-protocol.md`（第 1.1 / 7.2 / 9.1 / 11 节）与工作区 `DP100-升级协议实测报告.md`。**抓包意味着真跑一次强制升级，有变砖风险，执行前必须向用户确认。**
+- 完整实测帧字节、数据结构修正、差异对照见 `references/upgrade-protocol.md`（第 1.1 / 7.2 / 9.1 / 10 节）与工作区 `DP100-升级协议实测报告.md`。
 
 ## 关键协议要点
 
@@ -109,7 +101,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", ATTRS{idProduct}=="af01", MODE="06
 |------|----------|
 | `references/protocol.md` | 常规控制协议的帧格式、CRC、字段偏移、帧样例、逆向方法 |
 | `references/firmware-upgrade.md` | 固件版本、升级步骤、救砖、下载地址、升级后验证 |
-| `references/upgrade-protocol.md` | 升级命令码、实测帧序列、数据结构、.atk 格式、抓包方法、未解决项 |
+| `references/upgrade-protocol.md` | 升级命令码、实测帧序列、数据结构、.atk 格式、未解决项 |
 
 ## 安全须知
 
@@ -117,7 +109,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", ATTRS{idProduct}=="af01", MODE="06
 - `off` 与安全查询（`info`/`status`/`read`/`settings`/`preset get`）无副作用。
 - 设备若接有贵重载荷，改动输出前先向用户确认。
 - 关闭输出的实现仿照上游，会发两次关断帧（间隔 0.04s）以保证生效。
-- **固件升级有变砖风险**：需由用户用官方上位机 `ATK-DP100.exe` 执行（Windows 原生，或 Linux 下经 deepin-wine 等兼容层 —— 2026-12-05 已实测 deepin-wine 可跑通升级）；本 skill 不得擅自触发；抓包所需的强制重刷同版本也有风险，须单独确认。
+- **固件升级有变砖风险**：需由用户用官方上位机 `ATK-DP100.exe` 执行（Windows 原生，或 Linux 下经 deepin-wine 等兼容层 —— 2026-12-05 已实测 deepin-wine 可跑通升级）；本 skill 不得擅自触发。
 
 ## 故障排查
 

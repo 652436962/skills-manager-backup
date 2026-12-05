@@ -1,4 +1,4 @@
-# DP100 固件升级协议逆向与抓包
+# DP100 固件升级协议逆向
 
 > 来源：`ATK-DP100.exe` v1.0.10.0（.NET Framework 4.0，PE32+ x64）的 CLR 元数据 +
 > 官方固件 `DP100_V1.2/1.3/1.4.atk` 二进制交叉验证。
@@ -16,15 +16,14 @@
 - [7. 升级流程还原](#7-升级流程还原)
 - [8. 状态码](#8-状态码)
 - [9. 加密与校验](#9-加密与校验)
-- [10. 抓包方法与工具](#10-抓包方法与工具)
-- [11. 未解决项与下一步](#11-未解决项与下一步)
+- [10. 未解决项与下一步](#10-未解决项与下一步)
 
 ---
 
 ## 1. 结论摘要
 
-> **2026-12-05 更新：已完成一次真实升级抓包（usbmon 内核层，deepin-wine 运行官方上位机）**，
-> 下文第 7/9/11 节的静态推测已被实测修正。**先看本节「实测确认」表**，
+> **2026-12-05 更新：已完成一次真实升级实测（deepin-wine 运行官方上位机）**，
+> 下文第 7/9/10 节的静态推测已被实测修正。**先看本节「实测确认」表**，
 > 完整数据见工作区 `DP100-升级协议实测报告.md`。
 
 ### 1.1 实测确认（以此为准）
@@ -55,12 +54,11 @@
 | 通用帧结构 | ✅ 与常规协议一致（已实机验证 `0x10/0x30/0x35/0x40`） |
 | 升级阶段数据结构（字段定义） | ✅ 已从 CLR 元数据提取 |
 | `.atk` 固件头 32 字节格式 | ✅ 三份固件交叉验证通过 |
-| 具体分包逻辑、加密算法、CRC | ✅ 已由真实抓包补齐（见 1.1） |
-| Linux 侧抓包条件 | ✅ LD_PRELOAD 与 usbmon 两种方案均已实机验证 |
+| 具体分包逻辑、加密算法、CRC | ✅ 已由真实升级实测补齐（见 1.1） |
 
 **关键判断**：上位机代码经过 .NET 加壳（方法体被替换为 `nop + ldnull + ret`，真实逻辑在 `.cctor` 调用运行时解密）。
 静态分析只能拿到**元数据**（命令码、字段名、类型、常量），拿不到**实现细节**。
-补齐加密/分包/校验的唯一可靠路径是抓一次真实升级流量，见 [第 10 节](#10-抓包方法与工具)。
+补齐加密/分包/校验所需信息已由真实升级实测获得（见 1.1）。
 
 ## 2. 逆向对象与加壳限制
 
@@ -300,7 +298,7 @@ USB dev=007 (APP V1.4，恢复 0x30 遥测，输出关)
 - **ACK**：`fa <func> <seq> 01 01 <crc>`，`data=0x01` 成功；每个 `0x13` 包都有 ACK，
   上位机按「发一包等一 ACK」串行传输。
 - **`bin_crc16`**（`0x92B7`）：`.atk` 头里随 `0x11` 下发的固件完整性校验，由设备端验证，
-  与帧 CRC 无关，算法未解（见 [第 11 节](#11-未解决项与下一步)）。
+  与帧 CRC 无关，算法未解（见 [第 10 节](#10-未解决项与下一步)）。
   自研工具可直接复制官方 `.atk` 头里的值，无需自行计算。
 
 ### 9.3 静态发现的机制（历史记录，本次升级未启用）
@@ -310,121 +308,9 @@ USB dev=007 (APP V1.4，恢复 0x30 遥测，输出关)
 - `CMDProductSN` / `CMDEnterRadonSeriesNumber` / `CMDLienceData` / `CMDPasswordModel`
   —— 存在 SN、随机数、License、密码校验机制。
 
-## 10. 抓包方法与工具
+## 10. 未解决项与下一步
 
-### 10.1 结论：Wine 场景能抓
-
-上位机无论跑在 Wine 还是原生 Windows，对 DP100 的 HID 通信最终都落到本机
-`/dev/hidraw*` 的 `read/write`。启动时注入用户态拦截库即可记录每一帧 64 字节 HID 报文，
-**不需要 root、不需要内核模块、也不依赖上位机是否被加壳**。
-
-工具已在真机验证：包裹本 skill 的 CLI 做只读操作时，14 条收发帧全部被捕获并正确解析，CRC 全部通过。
-
-### 10.2 工具清单（本 skill `scripts/` 目录）
-
-| 文件 | 说明 |
-|---|---|
-| `scripts/hidsnoop.c` | LD_PRELOAD 拦截库源码，拦截 `read/write` / `__read_chk`，只记录 `/dev/hidraw*` 帧 |
-| `scripts/parse_snoop.py` | LD_PRELOAD 日志解析，识别功能码（含升级码 `0x11`~`0x15`）、校验 CRC16，支持 `--func` / `--hex` / `--raw` |
-| `scripts/parse_usbmon.py` | **usbmon 文本日志解析**（`3u` 接口），含 32 字节截断兼容、CRC16 校验，支持 `--stats` / `--func` / `--hex` |
-| `scripts/parse_usbpcap.py` | Windows USBPcap `.pcap` 解析（DLT 249），提取 interrupt 报文并解析 DP100 帧 |
-
-**选型建议**：上位机**尚未启动** → LD_PRELOAD（`hidsnoop.so` 包裹启动命令，零 root 权限，帧最干净）；
-上位机**已运行**或需覆盖 BOOT 重枚举 → **usbmon 内核层**（实测成功，见 10.6）。
-
-编译（产物不纳入 skill，现场生成即可）：
-
-```bash
-cd "$HOME/.workbuddy/skills/dp100-power-supply/scripts"
-gcc -shared -fPIC -O2 -o hidsnoop.so hidsnoop.c -ldl
-```
-
-LD_PRELOAD 日志为二进制追加格式，环境变量 `DP100_SNOOP_LOG` 指定路径（默认 `/tmp/dp100_hidsnoop.bin`），多进程安全。
-记录格式：`magic(4, "DP10") + dir(1, 0=W 1=R) + timestamp_us(8) + dlen(4) + data`。
-
-usbmon 抓包与解析（**实测推荐**，需一次 pkexec 授权）：
-
-```bash
-# BUS 用 udevadm info -a -n /dev/hidrawN | grep busnum 确认
-pkexec sh -c "modprobe usbmon; exec cat /sys/kernel/debug/usb/usbmon/3u" > dp100_upgrade_usbmon.txt
-python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/parse_usbmon.py" dp100_upgrade_usbmon.txt --stats
-python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/parse_usbmon.py" dp100_upgrade_usbmon.txt --func 0x11,0x12,0x13,0x14,0x15
-```
-
-### 10.3 操作步骤
-
-前置条件：Wine + .NET Framework 4.0（winetricks `dotnet40`）或 Mono；上位机 `ATK-DP100.exe`；
-DP100 设为 **USBD 从机模式**、A-A 数据线连接；udev 规则已配好（见 [固件升级指南](firmware-upgrade.md)）。
-
-> 注意：部分 Linux 发行版软件源中可能没有 `wine` 候选；可选 `bisheng-engine`、flatpak、docker，
-> 或直接在 Windows 上用 USBPcap 抓。
-
-```bash
-SK="$HOME/.workbuddy/skills/dp100-power-supply/scripts"
-export DP100_SNOOP_LOG=/home/$USER/dp100_upgrade_capture.bin
-export LD_PRELOAD="$SK/hidsnoop.so"
-rm -f "$DP100_SNOOP_LOG"
-
-# 用实际的 Wine 命令替换下面这行
-wine "/path/to/ATK-DP100.exe"
-```
-
-在上位机里点 **固件升级 → Local → 选 `DP100_V1.4.atk` → Start**。
-若设备已是 V1.4，同版本时上位机会提示「取消/强制升级」，选**强制升级**才能产生完整升级流量。
-
-解析：
-
-```bash
-python3 "$SK/parse_snoop.py" "$DP100_SNOOP_LOG"
-python3 "$SK/parse_snoop.py" "$DP100_SNOOP_LOG" --func 0x11,0x12,0x13,0x14,0x15
-python3 "$SK/parse_snoop.py" "$DP100_SNOOP_LOG" --hex      # 完整原始字节
-```
-
-重点关注的帧：
-
-| 功能码 | 含义 | 关注点 |
-|---|---|---|
-| `0x11` | FIRM_INFO | FirmInfo 各字段字节序与 padding |
-| `0x12` | START_TRANS | FileSize / FileName 布局 |
-| `0x13` | DATA_TRANS | **出现次数最多**，含 Package_Size / CheckSum / Packet_Num 与分包数据 |
-| `0x14` | END_TRANS | 结束帧内容 |
-| `0x15` | DEV_UPGRADE | 触发跳转 BootLoader |
-
-### 10.4 备选：usbmon 内核层
-
-若 LD_PRELOAD 因 Wine 的 .NET 运行时不走 libc `read/write` 而漏帧，用内核层抓：
-
-```bash
-pkexec modprobe usbmon
-pkexec cat /sys/kernel/debug/usb/usbmon/3u > /home/$USER/dp100_usbmon.txt
-```
-
-DP100 所在总线号以实机 `udevadm info -a -n /dev/hidrawN` 的 `busnum` 为准（实测曾为总线 3、设备 `3-2`）。
-usbmon 能覆盖设备在 BOOT 模式下**重新枚举**的过程，这是 LD_PRELOAD 可能丢失的部分。
-
-### 10.5 风险与注意事项
-
-1. **变砖风险**：抓包意味着真跑一次固件升级。设备即使强制重刷同版本，仍有中断变砖的可能；救砖方法见 [固件升级指南](firmware-upgrade.md)。
-2. **Wine 的 HID 支持是最大不确定性**：.NET 上位机通过 `hid.dll` + SetupAPI 枚举设备，Wine 对该路径支持不完整，可能根本连不上设备。抓包工具本身没问题，但「Wine 能否跑通升级」需实测。
-3. **设备重枚举**：升级中设备切到 BootLoader 并可能换 VID/PID，Wine/HID 路径容易在此断开，usbmon 对此更稳健。
-4. **不抓包也能用**：常规控制协议已完整（见 [protocol.md](protocol.md)），Linux 侧 skill 控制不受影响；升级包只影响「自研 Linux 刷固件工具」这个可选项。
-
-### 10.6 验证记录
-
-- 2026-12-05：用 `DP100_SNOOP_LOG + LD_PRELOAD` 包裹 skill CLI（info/read），
-  捕获 14 条帧，解析出 `0x10/0x30/0x35` 请求与响应，CRC16 全部 OK。
-- 设备信息响应中 `app_ver = 0x0E`（14），与升级后 APP V1.4 一致。
-- `hidsnoop.so` 编译通过（gcc, ELF64 shared object, 16 KB），未纳入 skill（可由源码重建）。
-- **2026-12-05 15:03：真实升级抓包成功** —— 用户用 deepin-wine10-stable 运行官方上位机，
-  因进程已启动无法注入 LD_PRELOAD，改用 usbmon 内核层 `3u`（pkexec 加载 usbmon）。
-  捕获 4920 行 / 420 KB、2380 帧，完整包含 `0x15 → 0x11 → 0x12 → 0x13 ×1073 → 0x14`
-  与设备 `005 → 006 → 007` 两次重枚举。CRC 有效 1294 帧，其余为 usbmon 32 字节截断帧。
-  由此确认：明文传输、58 字节分包、无复杂元数据、无 SN/License 校验、BOOT 不换 VID/PID。
-  详见 [第 1.1 节](#11-实测确认以此为准) 与工作区 `DP100-升级协议实测报告.md`。
-
-## 11. 未解决项与下一步
-
-### 11.1 已由实测解决（2026-12-05）
+### 10.1 已由实测解决（2026-12-05）
 
 | # | 原未解决项 | 结论 |
 |---|---|---|
@@ -435,7 +321,7 @@ usbmon 能覆盖设备在 BOOT 模式下**重新枚举**的过程，这是 LD_PR
 | 5 | SN/License 是否必须 | ✅ 本次升级**未出现**相关帧，升级通道无需 |
 | 6 | `Package_CheckSum` | ✅ 帧内不存在该字段 |
 
-### 11.2 仍未解决
+### 10.2 仍未解决
 
 1. **`bin_crc16` 算法**：目标 `0x92B7`（对 62184 字节固件）。已排除 CRC16 各
    init/poly/refin 变体、CRC32 低/高 16 位、Adler32、简单累加和。
@@ -446,7 +332,7 @@ usbmon 能覆盖设备在 BOOT 模式下**重新枚举**的过程，这是 LD_PR
    协议已完整还原；如需逐字节校验，改用 usbmon 二进制接口 `0u` 重抓。
 4. **BOOT 内部写入时序**：`0x14` 后设备自行重启，跳转细节不在 HID 层。
 
-### 11.3 下一步（可选）
+### 10.3 下一步（可选）
 
 自研 Linux 升级工具现已具备全部必要信息：按 [7.2 节](#72-真实流程2026-12-05-实机抓包确认)
 的帧序列，读取 `.atk` 头 → 发 `0x15` → 等重枚举 → 发 `0x11` → `0x12` →

@@ -2,7 +2,7 @@
 
 > 适用范围：正点原子 ATK-DP100 / ATK-MDP100 数控电源。
 > 资料来源：《DP100 数控电源用户手册 V1.3》3.3/3.4 节、4.1 节常见问题、DLL 文档 V2.0 修订说明、正点原子官网资料下载页。
-> 相关文档：[常规控制协议](protocol.md)、[升级协议逆向与抓包](upgrade-protocol.md)。
+> 相关文档：[常规控制协议](protocol.md)、[升级协议逆向](upgrade-protocol.md)。
 
 ## 目录
 
@@ -25,7 +25,7 @@
 **不要假定设备版本，先用本 skill 读回来：**
 
 ```bash
-python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/dp100.py" info
+python3 "$HOME/.workbuddy/skills/atk-dp100/scripts/dp100.py" info
 ```
 
 输出含 `硬件版本` 与 `APP 版本`；固件升级改的是 **APP 版本**，硬件版本不变。
@@ -65,7 +65,7 @@ python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/dp100.py" info
 可选路径（按推荐度）：
 
 1. **Windows 机器 / 虚拟机**（最稳妥）：把设备接到 Windows，按下面流程操作。
-2. **Wine 运行上位机**：HID 通信在 Wine 下不一定稳定（依赖 `hid.dll` + SetupAPI 枚举），升级属高风险操作，不建议冒险；但 Wine 场景**可以抓包**，见 [升级协议逆向](upgrade-protocol.md)。
+2. **Wine 运行上位机**：HID 通信在 Wine 下不一定稳定（依赖 `hid.dll` + SetupAPI 枚举），升级属高风险操作，不建议冒险。
 3. **自研 Linux 刷写工具**：需先抓一次真实升级流量补齐协议，作为独立任务开展。
 
 ## 4. 升级前准备
@@ -129,7 +129,7 @@ python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/dp100.py" info
 升级完成、设备接回 Linux 后：
 
 ```bash
-S="$HOME/.workbuddy/skills/dp100-power-supply/scripts/dp100.py"
+S="$HOME/.workbuddy/skills/atk-dp100/scripts/dp100.py"
 python3 "$S" info
 python3 "$S" --json settings
 python3 "$S" read          # 确认输出仍关闭、VOUT/IOUT = 0
@@ -188,4 +188,4 @@ fcad88a7d9bcab7956d6013d03f6fc79  DP100_V1.3.atk
 
 ---
 
-**相关文档**：[常规控制协议](protocol.md) · [升级协议逆向与抓包](upgrade-protocol.md)
+**相关文档**：[常规控制协议](protocol.md) · [升级协议逆向](upgrade-protocol.md)

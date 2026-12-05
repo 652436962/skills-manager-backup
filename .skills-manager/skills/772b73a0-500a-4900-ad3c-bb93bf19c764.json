@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "skill_id": "4f7961d6-d281-4811-b7d7-c710ee5c2825",
-  "path": "dp100-power-supply",
-  "path_key": "dp100-power-supply",
+  "skill_id": "772b73a0-500a-4900-ad3c-bb93bf19c764",
+  "path": "atk-dp100",
+  "path_key": "atk-dp100",
   "enabled": true,
   "tags": [],
   "source": {
