@@ -1,57 +1,16 @@
 ---
 name: manage-skills
-description: 通过 skills-manager-cli 管理用户的共享 agent skill 库——按 agent 安装、更新、删除、部署或取消部署 skill，管理预设、整理标签、搜索，以及纳管已有 skill。当用户希望 Claude Code、Codex、Cursor 或其他 agent 获得或移除某个 skill、想整理中央库，或询问已安装、已部署的 skill 时使用。优先使用本方式而非直接往 agent 目录安装，因为 Skills Manager 会保留来源元数据、预设归属、更新能力与跨 agent 部署状态。
+description: Manage the user's shared agent-skill library via skills-manager-cli — install, update, remove, deploy or undeploy skills per agent or into a project's own agent directories, manage presets, organize tags, search, and adopt existing skills. Use this whenever the user wants Claude Code, Codex, Cursor, or another agent to gain or lose a skill (globally or in one repo), wants to organize the central library, or asks what is installed or deployed. Prefer this over direct agent-folder installs because Skills Manager preserves source metadata, preset membership, updates, and cross-agent deployment state.
 ---
 
-## 使用方式
+## Before doing anything
 
-直接描述你的 skill 管理需求，系统会自动调用 skills-manager-cli。
-
-| 需求示例 | 自动处理 |
-| -------- | -------- |
-| "帮我安装这个 skill" | 调用 `skills install`（本地目录 / git / skills.sh） |
-| "把这个 skill 部署到 Codex" | 调用 `skills deploy --agent codex` |
-| "更新所有 skill" | 先 `skills check --all`，再 `skills update --all` |
-| "我有哪些 skill" | 调用 `skills list` / `skills status` |
-
-```bash
-"$SM" skills install vercel-labs/agent-skills@react-best-practices
-
-# 任意 git URL（skill 位于子目录时使用 /tree/branch/subpath 形式）
-"$SM" skills install https://github.com/anthropics/skills.git
-"$SM" skills install https://github.com/foo/bar/tree/main/skills/baz
-
-# 本地目录
-"$SM" skills install ./my-skill
-
-# ref 有歧义时强制指定来源类型
-"$SM" skills install foo/bar --skillssh
-"$SM" skills install ./looks-like/owner-repo --local
-```
-
-**默认只进库**——skill 会写入数据库，但不会出现在任何 agent 中。建议随后显式部署，让范围更明确：
-
-```bash
-"$SM" skills deploy <skill> --agent claude_code --agent codex
-```
-
-`--sync` 与 `--sync-preset` 仍是旧的独占式活动预设工作流的快捷方式。
-
-**Ref 解析**是确定性的，不做路径存在性猜测：
-1. 以 `./`、`../`、`/` 或 `~/` 开头 → 本地路径
-2. 含 `://`、以 `.git` 结尾或以 `git@` 开头 → git URL
-3. 匹配 `owner/repo`、`owner/repo/skill` 或 `owner/repo@skill` → skillssh
-4. 其他情况 → 报错；用 `--local` / `--git` / `--skillssh` 消除歧义
-
-**安装后务必验证**：用 `skills list` 或 `skills show <name>` 确认 skill 已入库，并把预设 / 同步状态反馈给用户。
-
-## 开始之前
-
-1. **先解析 CLI，再使用它打印出的路径。** 执行一次（POSIX shell）：
+1. **Resolve the CLI first, then use the path it prints.** Run this once (POSIX
+   shell):
 
    ```bash
    D="$HOME/.skills-manager/bin"
-   B="$D/skills-manager-cli"; [ -e "$B" ] || B="$B.exe"   # Windows 下为 .exe
+   B="$D/skills-manager-cli"; [ -e "$B" ] || B="$B.exe"   # .exe on Windows
    if [ -s "$D/.version" ] && [ -x "$B" ]; then
      echo "$B"
    elif [ -s "$D/.version" ] || [ -e "$B" ]; then
@@ -62,24 +21,40 @@ description: 通过 skills-manager-cli 管理用户的共享 agent skill 库—�
    fi
    ```
 
-   **把打印出的路径代入下面所有命令**，替换示例中的 `$SM`。不要把 `$SM` 当作 shell 变量保存：每条命令都在新的 shell 中运行，这里赋的值到下一条命令就没了。
+   **Substitute the printed path into every command below**, wherever the
+   examples write `$SM`. Do not carry `$SM` as a shell variable: each command
+   you run is a new shell, so an assignment made here is gone by the next one.
 
-   三种结果：
+   The three outcomes:
 
-   - **`~/.skills-manager/bin` 下的路径**——桌面应用发布的副本；`.version` 标记只有在校验通过后才会出现，因此始终与用户正在运行的应用一致。直接使用。
-   - **`BRIDGE_BROKEN`**——应用留下了东西但对不上：没有标记的二进制，或有标记但旁边没有二进制。两者都是半途失败的副本。**停止。** 不要再去寻找其他 CLI：那个二进制可能早于一次安全修复，而机器上的桌面应用版本这里无法匹配。请用户打开一次 Skills Manager 应用，它会重新发布。
-   - **来自 PATH 的路径**——这里从未发布过任何东西，所以没有陈旧副本的顾虑：这是纯 CLI 机器（服务器安装、独立下载、手工构建的二进制）。可以使用，但注意如果同时装有桌面应用，它可能更旧。
+   - **A path under `~/.skills-manager/bin`** — the desktop app published this
+     copy, and the `.version` stamp appears only after it has been verified, so
+     it always matches the app the user is running. Use it.
+   - **`BRIDGE_BROKEN`** — something the app left behind is here but does not
+     add up: an unstamped binary, or a stamp with no binary beside it. Either is
+     what a copy that failed half-way leaves. **Stop.** Do not go looking
+     for another CLI: that binary may predate a safety fix, and the machine has
+     a desktop app whose version nothing here can match. Ask the user to open
+     the Skills Manager app once, which republishes it.
+   - **A path from PATH** — nothing was ever published here, so there is no
+     stale copy to worry about: this is a CLI-only machine (a server install, a
+     standalone download, a hand-built binary). Use it, but note it can be
+     older than a desktop app if one is also installed.
 
-   如果什么都没打印，本 skill 不适用——改用 find-skills，或让用户安装 Skills Manager。
-2. **自己解析输出时始终加 `--json`。** 美化输出给人看；JSON 给你看。错误包含 `ok=false`、稳定的 `code`，以及 stderr 上的 `message`，并以非零退出码结束。
+   If nothing is printed at all, this skill doesn't apply — fall back to
+   find-skills, or tell the user to install Skills Manager.
+2. **Always pass `--json` when you parse output yourself.** Pretty-printed output is for the user; JSON is for you. Errors include `ok=false`, a stable `code`, and `message` on stderr with a non-zero exit code.
 
 ```bash
 "$SM" --json skills list
 ```
 
-### 部署被拒绝时
+### When a deployment is refused
 
-如果部署会覆盖不属于我们的东西，会直接拒绝——那些路径上的内容不会被删除，同一批次的其他内容也不会应用。失败是机器可读的，所以请报告实际路径而不是提示句：
+A deploy that would overwrite something that is not ours is refused outright —
+nothing at those paths is deleted, and nothing else in the batch is applied.
+That failure is machine-readable, so report the actual paths rather than the
+sentence:
 
 ```json
 {"ok": false, "code": "TARGET_CONFLICT", "kind": "target_conflict",
@@ -88,72 +63,134 @@ description: 通过 skills-manager-cli 管理用户的共享 agent skill 库—�
                             "reason": "is not a managed deployment"}]}}
 ```
 
-告诉用户哪个路径挡路、其内容未被改动，并给出两条出路：把它纳入库（`skills adopt`），或移到别处后重试。绝不要替用户删除它。
+Tell the user which path is in the way, that its contents are untouched, and
+offer the two ways out: adopt it into the library (`skills adopt`), or move it
+aside and retry. Never delete it for them.
 
-## 心智模型
+The project commands refuse the same way, with these `reason`s:
 
-所有 agent 共享**一个中央库**，位于 `~/.skills-manager/skills/`。每个 skill 都有来源元数据、预设归属、标签，以及零个或多个位于 agent 目录中的实际部署。**预设**是可复用的分组；可以同时部署多个预设。
+| reason | from | what to tell the user |
+|---|---|---|
+| `exists and is not this library skill` | `projects deploy` | that directory holds something else; it was left alone and nothing in the batch was written |
+| `skills "…" (…) and "…" (…) would both be written here` | `projects deploy` | two library skills have the same directory name and only one can live there; ask the user which one, then deploy just that one |
+| `has content not in the library (…)` | `projects undeploy` | the project copy may have edits, extra files (`.gitignore`, `.git`, links) or be a link the user made to somewhere else; `projects import` it first, or remove it with `--force` only if they say it can go |
+| `library copy differs from the project copy` | `projects import` | importing would overwrite the library version; `--force` only if they want the project version to win |
+| `another copy of this skill also differs from the library` | `projects import` | several agents' copies were edited differently; they must pick one by hand |
 
-区分三种状态：
-- **库**：install/remove 控制 Skills Manager 是否拥有该 skill。
-- **预设归属**：`presets add-skill/remove-skill` 只整理库。
-- **部署**：`skills deploy/undeploy` 与 `presets deploy/undeploy` 控制 agent 实际能看到什么。
+Never add `--force` on your own.
 
-内部为了兼容 Git Backup，预设仍以 scenario 形式存储；CLI 和 UI 都称为 preset。
+## Mental model
 
-**路径约定**：skill 对外暴露的每个路径——CLI/脚本调用、文档示例、生成的配置——都必须使用中央库路径 `/home/lechi/.skills-manager/skills/<skill>/...`（等价于 `~/.skills-manager/skills/<skill>/...`）。绝不要写死某个 agent 的部署目录，如 `~/.workbuddy/skills/...` 或 `~/.claude/skills/...`；它们只是指向中央库的按 agent 软链接，并非每个 agent 都存在。`SKILL.md` 内部的相对链接（`scripts/foo.py`、`references/bar.md`）没问题，因为它们按 skill 根目录解析。
+There's **one central library** at `~/.skills-manager/skills/` that all agents share. Each skill has source metadata, preset membership, tags, and zero or more real deployments in agent directories. A **preset** is a reusable group; several presets may be deployed at the same time.
 
-## 安装
+Keep these three states separate:
+- **Library**: install/remove controls whether Skills Manager owns the skill.
+- **Preset membership**: `presets add-skill/remove-skill` organizes the library only.
+- **Deployment**: `skills deploy/undeploy` and `presets deploy/undeploy` control what an agent can actually see.
 
-安装命令见上方「使用方式」中的示例。
+**Project deployments are a separate thing.** `projects deploy` puts a library skill into one project's agent directory (e.g. `<repo>/.claude/skills`). It is not recorded as a deployment: `skills status` and `deployed_to` never show it; read it with `projects show`. Deploying a preset into a project copies its current members once and makes no lasting link.
 
-## 搜索
+Internally, presets are still stored as scenarios for backward-compatible Git Backup. The CLI and UI call them presets.
+
+## Install
+
+```bash
+# From skills.sh marketplace
+"$SM" skills install vercel-labs/agent-skills@react-best-practices
+
+# Any git URL. A repository whose root is the skill installs as is;
+# point at the skill's folder with the /tree/branch/subpath form otherwise
+"$SM" skills install https://github.com/foo/single-skill.git
+"$SM" skills install https://github.com/anthropics/skills/tree/main/skills/pdf
+
+# Local folder (the skill itself, or a folder holding exactly one skill)
+"$SM" skills install ./my-skill
+
+# Force a source type when the ref is ambiguous
+"$SM" skills install foo/bar --skillssh
+"$SM" skills install ./looks-like/owner-repo --local
+```
+
+`skills install` takes exactly one skill. It looks where the app's installer
+looks: the folder a tree URL or local path points at, otherwise the
+repository root, else its `skills/` folder. When that place holds several
+skills — a repository that groups them under `skills/`, a folder of skills —
+it is refused with `code: "MULTIPLE_SKILLS_FOUND"`, and nothing is installed.
+`details.candidates` lists each one as `{path, name}`, `path` relative to the
+repository root (or the given folder). Show the user the names, then install the
+chosen ones one at a time: on GitHub, `<repo>/tree/<branch>/<path>`; locally,
+`<folder>/<path>`. A source with no `SKILL.md` anywhere is refused with
+`code: "SKILL_NOT_FOUND"`.
+
+**Default is library-only** — the skill enters the DB but doesn't appear in any agent yet. Prefer an explicit follow-up deployment so scope is unambiguous:
+
+```bash
+"$SM" skills deploy <skill> --agent claude_code --agent codex
+```
+
+`--sync` and `--sync-preset` remain legacy shortcuts for the exclusive active-preset workflow.
+
+**Ref resolution** is deterministic, no path-existence guessing:
+1. Starts with `./`, `../`, `/`, or `~/` → local path
+2. Contains `://`, ends in `.git`, or starts with `git@` → git URL
+3. Matches `owner/repo`, `owner/repo/skill`, or `owner/repo@skill` → skillssh
+4. Otherwise → error; pass `--local` / `--git` / `--skillssh` to disambiguate
+
+**Always verify after install** with `skills list` or `skills show <name>` so you can confirm the skill landed and report the preset / sync state back to the user.
+
+## Search
 
 ```bash
 "$SM" --json skills search "react performance" --limit 5
 ```
 
-每个结果包含 `install_ref`（直接粘进 `skills install`）、`installs`（热度参考）和 `skills_sh_url`。安装前展示前 1–3 个及安装量——1 万次以上经过实战检验；100 次以下需仔细看源仓库。
+Each result has `install_ref` (paste straight into `skills install`), `installs` (popularity proxy), and `skills_sh_url`. Show the top 1–3 with install counts before installing — anything with 10K+ installs is battle-tested; anything under 100 needs a careful look at the source repo.
 
-## 更新 / 检查
+## Update / Check
 
 ```bash
-# 重新拉取单个 skill（git/skillssh 重新克隆，local/import 重新导入源目录）
+# Re-fetch one skill (git/skillssh re-clones, local/import re-imports source dir)
 "$SM" skills update <skill-name-or-id>
 
-# 重新拉取所有可更新的 skill
+# Re-fetch every skill that can be refreshed (website skills come back skipped: true)
 "$SM" skills update --all
 
-# 只探测远端版本，不改动文件
+# Just probe remote revisions, don't touch files
 "$SM" skills check --all
 ```
 
-`check` 是 `update` 的试运行搭档。纯本地 skill（无 git 来源）会报告 `skipped: true`。
+If any skill fails to update, `update` exits non-zero with the usual error envelope on stderr; the per-skill reports still go to stdout, each failed one with its `error`, and the skills that did update stay updated. Naming a website skill is such a failure; `--all` passes over it instead.
 
-**update 会整体替换 skill 目录**，所以目录里新版没有的任何内容都会被销毁。CLI 检测到这种情况时会拒绝应用，并报告路径：
+Git updates that finish looking for a skill (including the skills.sh locator fallback) and confirm it is absent now return `update_status: "source_gone"`, `refreshed: false`, and `error: null`. This is a terminal source state, not a successful refresh or an update failure; the local copy and source binding are kept. Previously this case returned a non-null `error` and failed the command. Scripts must read `update_status` rather than infer "up to date" from `refreshed: false`. Every update report now includes `update_status`.
+
+Background checks and automatic updates skip these skills. `skills update --all` reports them with `skipped: true`. Ordinary `skills check` preserves the state; `skills check --force` explicitly retries the revision check, and `skills update <ref>` retries the full lookup and can recover a moved or restored skill. A revision-only check does not itself prove deletion or locator recovery. Network failures, unsafe paths, and unresolved symbolic links remain errors.
+
+`check` is the dry-run partner of `update`. A skill installed from a local folder is compared with that folder, not with any Git remote: `update_available` means the folder changed since it was imported, and `source_missing` means the folder is gone. This check always runs; the cache that spares Git remotes a round-trip within an hour (bypass it with `--force`) does not apply to it. Website skills have nothing to compare against and come back `skipped: true`.
+
+**An update replaces the skill's directory wholesale**, so anything written inside it that the new version does not have would be destroyed. When the CLI detects that, it applies nothing and reports the paths instead:
 
 ```jsonc
 { "name": "ppt-master", "refreshed": false,
   "held_back_removals": ["library: templates/mine.pptx"] }
 ```
 
-没有内容被拦下时该字段完全省略，所以应判断字段是否存在，而不是判断是否为空数组。`refreshed: false` **且带** `held_back_removals` **不是失败，也不要重试**——skill 未被改动，仍是旧版本。把列出的路径给用户看并询问。没有 CLI 标志可以覆盖；只有桌面应用能确认并继续，因为只有人能判断那些文件可以放弃。路径带有来源前缀（`library`，或部署副本对应的 agent key）。
+The field is omitted entirely when nothing is held back, so test for its presence rather than for an empty array. `refreshed: false` *with* `held_back_removals` is **not a failure and not something to retry** — the skill is untouched and still on its old version. Show the user the listed paths and ask. There is no CLI flag to override this; only the desktop app can confirm and proceed, because only a person can say those files are expendable. The paths are prefixed with where they live (`library`, or an agent key for a deployed copy).
 
-注意这**不**覆盖的情况：用户编辑过、且新版也包含的文件会被报告为“保留”，因为路径存在——更新会静默覆盖其编辑。提醒在 skill 文件夹内保留本地修改的人。
+Note what this does *not* cover: a file the user edited that the new version also ships is reported as surviving, because its path survives — the update overwrites their edits silently. Warn anyone keeping local modifications inside a skill folder.
 
-## 删除
+## Remove
 
 ```bash
-# 删除多个之前总是先预览
+# Always preview first when removing more than one
 "$SM" skills remove <skill> --dry-run
 
-# 实际删除必须加 --yes；--json 模式不会自动确认
+# --yes is required for the actual delete; --json mode does NOT auto-confirm
 "$SM" skills remove <skill> --yes
 ```
 
-remove 会删除中央库副本、各 agent 的所有同步目标以及数据库行。不重新安装则不可恢复。
+Remove deletes the central-library copy, all synced targets across agents, and the DB row. It's not reversible without re-installing.
 
-## 部署 / 取消部署
+## Deploy / Undeploy
 
 ```bash
 "$SM" skills deploy <skill> --agent claude_code
@@ -163,76 +200,86 @@ remove 会删除中央库副本、各 agent 的所有同步目标以及数据库
 "$SM" --json skills status <skill>
 ```
 
-这些命令会改变真实的受管部署，但不会删除中央库副本或改变预设归属。`skills enable/disable` 是已弃用的兼容命令，不会改变部署；不要使用。
+These commands change real managed deployments without deleting the central-library copy or changing preset membership. `skills enable/disable` are deprecated compatibility commands and do not change deployment; never use them.
 
-`skills deploy` 与 `skills undeploy` 始终要求至少一个显式 `--agent`，无论命令指定一个还是多个 skill。`skills status` 还会报告已注销的自定义 agent 留下的目标行，因此陈旧部署仍可见，并可在行存在时用显式 undeploy 清理。
+`skills deploy` and `skills undeploy` always require at least one explicit `--agent`, whether the command names one skill or several. `skills status` also reports target rows left by a custom agent that is no longer registered, so stale deployments stay visible and can be cleaned with an explicit undeploy while the row exists.
 
-## 旧的独占式同步
+## Legacy exclusive sync
 
 ```bash
-# 把当前活动预设同步到所有已启用的 agent
+# Sync current active preset to all enabled agents
 "$SM" skills sync
 
-# 预览目标列表——安全，不写入
+# Preview the target list — safe, no writes
 "$SM" skills sync --dry-run
 
-# 切换唯一的旧式活动预设，然后同步
+# Switch the one legacy active preset, then sync
 "$SM" skills sync --preset "Web Dev"
 
-# 只同步到单个 agent（某个 agent 目录不同步时有用）
+# Only sync to a single agent (useful when one agent's directory got out of sync)
 "$SM" skills sync --tool claude_code
 ```
 
-## 纳管已安装在别处的 skill
+## Adopt skills installed elsewhere
 
-如果 skill 已存在于某个 agent 目录（例如通过 `npx skills add` 或手动 `git clone` 安装），但不在中央库中，可以把它们拉进来：
+When skills already live in an agent's directory (e.g. installed via `npx skills add` or manual `git clone`) but aren't in the central library, pull them in:
 
 ```bash
-# 先试运行扫描——只列出候选，不写入
+# Dry-run scan first — lists candidates without writing
 "$SM" skills adopt ~/.claude/skills --dry-run
 
-# 纳管发现的所有 skill——每个都会成为 source_type=local（无法从 git 自动更新）
+# Adopt everything found — each becomes source_type=local (can't auto-update from git)
 "$SM" skills adopt ~/.claude/skills
 
-# 纳管单个 skill 并绑定到 git 来源，以便之后 `update` 可用
+# Adopt a single skill and pin it to a git source so `update` works later
 "$SM" skills adopt ~/.claude/skills/react-best-practices \
   --git-url https://github.com/vercel-labs/agent-skills/tree/main/react-best-practices
 
-# URL 只是仓库根目录时，显式传 --git-subpath
+# Or pass --git-subpath explicitly when the URL is just the repo root
 "$SM" skills adopt ~/.claude/skills/react-best-practices \
   --git-url https://github.com/vercel-labs/agent-skills \
   --git-subpath react-best-practices
 
-# skill 位于仓库根目录？传空子路径
+# Skill lives at the repo root? Pass an empty subpath
 "$SM" skills adopt ~/.claude/skills/my-skill \
   --git-url https://github.com/me/my-skill --git-subpath ""
 ```
 
-`adopt` 会自动排除数据库中已有的或已是同步目标的项，因此可安全重复执行。`--git-url` 要求 URL 带子路径（`/tree/branch/path`）或显式 `--git-subpath`——否则将来的 `update` 会重新克隆错误的目录，CLI 不会猜测。
+`adopt` auto-excludes anything already in the DB or already a sync target, so it's safe to re-run. `--git-url` requires either a URL with a subpath (`/tree/branch/path`) or an explicit `--git-subpath` — without that, future `update` would re-clone the wrong directory, so the CLI refuses to guess.
 
-`--git-url` 只在纳管那一刻生效，此时目录仍未受管。skill 进入库后，使用下面的 `set-source`。
+`--git-url` only applies at the moment of adoption, while the directory is still unmanaged. Once a skill is in the library, use `set-source` below.
 
-## 把 skill 重新指向 git 来源
+## Re-point a skill at a git source
 
 ```bash
-# 预览：解析来源并报告内容是否有差异。会克隆到临时目录，
-# 但不会写入库或数据库。
+# Preview: resolves the source and reports whether content differs. It clones to
+# a temp dir, but writes nothing to the library or the DB.
 "$SM" --json skills set-source <skill> --git-url you/skills --subpath my-skill --dry-run
 
-# GitHub /tree/ URL 已携带分支和子路径
+# A GitHub /tree/ URL carries the branch and subpath already
 "$SM" skills set-source <skill> --git-url https://github.com/you/skills/tree/main/my-skill
 ```
 
-这样 `local` skill 就能变成 git 托管，使 `update` 可用；也能修正指向错误仓库的 skill。它会**原地**更新记录，所以 skill id 保留，标签、预设归属和按 id 关联的各 agent 部署都不变。
+This is how a `local` skill becomes git-backed so `update` works, and how a
+skill pointed at the wrong repo gets corrected. It updates the row **in place**,
+so the skill id survives and the tags, preset membership and per-agent
+deployments keyed to it all stay intact.
 
-- 这里的标志是 `--subpath`，不是 `--git-subpath`——后者属于 `adopt`。skill 位于仓库根目录时传 `--subpath ""`，此时根目录必须包含 `SKILL.md`。
-- `--branch` 会覆盖 URL 中编码的分支。
-- 报告包含 `content_changed`——单个布尔值，**不是**文件列表。它把新来源与库副本当前记录的哈希比较，而不是对磁盘目录重新计算哈希，因此之后在中央副本内做的编辑不会被视为差异。为 `false` 时库副本保持不动，那些编辑会保留；copy 模式的部署两种情况下都会重新同步。
+- The flag is `--subpath` here, not `--git-subpath` — that one belongs to `adopt`. Pass `--subpath ""` when the skill is at the repo root, which must itself hold a `SKILL.md`.
+- `--branch` overrides a branch encoded in the URL.
+- The report carries `content_changed` — a single boolean, **not** a file list. It compares the new source against the hash currently recorded for the library copy, not a fresh hash of the directory on disk, so edits made inside the central copy afterwards do not register as a difference. When it is `false` the library copy is left untouched and those edits survive; copy-mode deployments are re-synced either way.
 
-**`--force` 是破坏性的，而且它和用户文件之间没有任何保护。**
-没有它，内容有差异会被拒绝。有它，整个 skill 目录会被替换——暂存、换入、删除旧副本——因此库副本中新来源未提供的任何内容都会消失。与 `skills update` 不同，这条路径**没有** `held_back_removals` 检查：不会拦下任何东西，也不会询问。`--dry-run` 无法告诉你哪些文件受影响，只能说明有差异。绝不要替用户传 `--force`——报告 `content_changed: true`，说明继续会整体覆盖库副本，让用户决定。
+**`--force` is destructive, and nothing stands between it and the user's files.**
+A content difference is refused without it. With it, the whole skill directory is
+replaced — staged, swapped in, and the old copy deleted — so anything in the
+library copy that the new source does not ship is gone. Unlike `skills update`,
+this path has **no** `held_back_removals` check: nothing is withheld, and nothing
+asks. `--dry-run` cannot tell you which files are at stake, only that something
+differs. Never pass `--force` on the user's behalf — report `content_changed:
+true`, say that proceeding overwrites the library copy wholesale, and let them
+decide.
 
-## 标签
+## Tag
 
 ```bash
 "$SM" skills tag add <skill> web frontend
@@ -241,11 +288,11 @@ remove 会删除中央库副本、各 agent 的所有同步目标以及数据库
 "$SM" skills tag rename frontend web
 "$SM" skills tag delete obsolete --dry-run
 "$SM" skills tag delete obsolete --yes
-"$SM" skills tag list <skill>   # 单个 skill 的标签
-"$SM" skills tag list           # 所有不同标签
+"$SM" skills tag list <skill>   # tags on one skill
+"$SM" skills tag list           # all distinct tags
 ```
 
-有用的整理查询：
+Useful organization queries:
 
 ```bash
 "$SM" --json skills list --untagged
@@ -255,7 +302,7 @@ remove 会删除中央库副本、各 agent 的所有同步目标以及数据库
 "$SM" --json skills list --deployed-to codex
 ```
 
-## 预设
+## Presets
 
 ```bash
 "$SM" presets list
@@ -269,71 +316,115 @@ remove 会删除中央库副本、各 agent 的所有同步目标以及数据库
 "$SM" presets add-skill <preset> <skill>...
 "$SM" presets remove-skill <preset> <skill>...
 
-"$SM" presets deploy <preset>                  # 所有已启用的编码 agent
+"$SM" presets deploy <preset>                  # all enabled coding agents
 "$SM" presets deploy <preset> --agent codex
 "$SM" presets undeploy <preset> --agent claude_code
-"$SM" presets undeploy <preset>                # 所有拥有该预设目标行的 agent
+"$SM" presets undeploy <preset>                # every agent with target rows for this preset
 "$SM" --json presets status <preset>
 ```
 
-`deploy/undeploy` 是增量式的，与应用的 Preset 药丸一致。显式的 `presets apply/deactivate` 命令仍保留给旧的独占式活动预设模型；正常的“打开/关闭某预设”请求不要使用它们。
+`deploy/undeploy` are additive and match the app's Preset pills. Explicit `presets apply/deactivate` commands remain for the legacy exclusive active-preset model; do not use them for normal "turn this preset on/off" requests.
 
-不带 `--agent` 时的默认行为有意不同：deploy 面向所有已安装且启用的编码 agent；undeploy 会找到该预设实际的目标行并删除，即使某个 agent 现在已禁用、卸载或注销。要“在所有地方关闭该预设”，用不带 agent 的 undeploy。
+The no-`--agent` defaults intentionally differ: deploy targets all installed, enabled coding agents; undeploy discovers the preset's actual target rows and removes them even when an agent is now disabled, uninstalled, or no longer registered. Use the no-agent undeploy for "turn this preset off everywhere."
 
-预设的 create/update/delete 与 add-skill/remove-skill 只是整理型的 CLI 操作，绝不会隐式部署或取消部署 agent 文件。
+Preset create/update/delete and add-skill/remove-skill are organization-only CLI operations. They never deploy or undeploy agent files implicitly.
 
-## 健康检查
+## Projects
 
-当同步异常或命令报错难以理解时：
+A project must be registered before any project command touches it. `<project>` is an id, the project's path (any spelling; `.` works when you are in it), or its exact name.
 
 ```bash
-"$SM" --json repo status   # 基础目录、skill / 预设数量、活动预设
-"$SM" --json agents list   # 检测到的 agent 及其目标路径
+"$SM" --json projects list                     # registered projects; path_exists=false means the folder is gone
+"$SM" projects add .                           # register the current repo (creates .claude/skills and .claude/skills-disabled)
+"$SM" --json projects show .                   # agent directories (with shared_by) and the skills found in them
+"$SM" --json projects show . --agent codex
+
+"$SM" projects deploy . <skill>... --agent claude_code --dry-run
+"$SM" projects deploy . <skill>... --agent claude_code
+"$SM" projects deploy . --preset "Web Dev" --agent claude_code --agent codex
+
+"$SM" projects undeploy . <skill>... --agent claude_code --dry-run
+"$SM" projects undeploy . <skill>...           # every agent directory in the project
+
+"$SM" projects import . <relative_path> --agent claude_code --dry-run
+"$SM" projects import . <relative_path> --agent claude_code
+
+"$SM" projects remove . --dry-run              # unregister only; files stay
+```
+
+- `deploy` needs at least one `--agent`, and the agent must be installed and enabled. Re-running it is safe: a target that already holds this skill reports `already_deployed` with its `sync_status`.
+- Several agents can read one project directory (`.agents/skills` is read by Cline, Warp, GitLab Duo and others). Any of their keys works; `shared_by` in the output says who else sees the change, and `agent` is the key the directory is filed under.
+- `undeploy` only removes copies that match a library skill. A skill that exists only in the project (`sync_status: project_only`) is never removed by the CLI; tell the user to delete it in the app if they want it gone.
+- `import` takes the `relative_path` that `projects show` reports. `action` is `create` (new library skill), `overwrite` or `unchanged`.
+- If a project path no longer exists (`path_exists: false`), `deploy`, `undeploy` and `import` are refused. Ask the user whether it moved; do not `projects add` a new path on their behalf. `projects remove` still works to unregister it.
+- Project commands cannot be combined with `--skills-root`.
+
+## Health check
+
+When sync misbehaves or a command errors in a confusing way:
+
+```bash
+"$SM" --json repo status   # base dir, skill / preset counts, active preset
+"$SM" --json agents list  # detected agents and their target paths
 "$SM" agents enable codex
 "$SM" agents disable claude_code
 ```
 
-`repo status` 与 `agents list` 是只读的，是回答“为什么 Cursor 里看不到这个 skill”的第一项检查。`agents disable` 是真实变更：会移除该 agent 的所有受管部署。`agents enable` 会让该 agent 全局可用，并在存在旧活动预设时重新同步；如果期望的是增量状态，之后请使用显式的 skill 或预设部署。
+`repo status` and `agents list` are read-only and are the first checks for "why isn't this skill showing up in Cursor" questions. `agents disable` is a real mutation: it removes every managed deployment for that agent. `agents enable` makes the agent globally available again and re-syncs the legacy active preset, if one exists; use explicit skill or preset deployment afterward when the requested state is additive.
 
-当用户想整体关闭某个 Agent 集成，或想把所有受管 skill 从其中移除时，使用 `agents disable <agent>`。如果只想移除某个 skill 或预设、同时保留该 Agent 供以后部署，改用 `skills undeploy` 或 `presets undeploy`。
+Use `agents disable <agent>` when the user wants the whole Agent integration turned off or wants every managed skill removed from it. If they only want one skill or preset removed while keeping the Agent available for future deployments, use `skills undeploy` or `presets undeploy` instead.
 
-## 典型工作流
+## Typical workflows
 
-### “帮我找一个做 X 的 skill” / “安装一个能做 X 的 skill”
+### "Find me a skill for X" / "Install a skill that does X"
 
-1. `skills search "X" --limit 5`——展示前 1–3 个结果及安装量、来源。
-2. 有明确胜出者：`skills install <install_ref>`。
-3. 有歧义：让用户选择。
-4. 用 `skills deploy` 部署到用户指定的 agent。
-5. `skills status <name>` 确认库与部署状态。
+1. `skills search "X" --limit 5` — show the top 1–3 hits with install counts and source.
+2. If a clear winner: `skills install <install_ref>`.
+3. If ambiguous: ask the user to pick.
+4. Deploy it to the agent(s) the user requested with `skills deploy`.
+5. `skills status <name>` to confirm the library and deployment state.
 
-### “我有哪些 skill？”
+### "What skills do I have?"
 
 ```bash
 "$SM" --json skills list
 ```
 
-`preset_ids`、`presets`、`deployed_to`、`tags` 和 `source_type` 字段通常信息量最大。旧的 `enabled` 字段不是部署状态。
+The `preset_ids`, `presets`, `deployed_to`, `tags`, and `source_type` fields are usually the most informative. The legacy `enabled` field is not deployment state.
 
-### “把我 agent 目录里已安装的 skill 拉进来”
+### "Add skill X to this repo for Claude Code"
 
-1. `skills adopt ~/.claude/skills --dry-run`（以及用户提到的其他 agent 目录）——展示候选列表。
-2. 用户确认后：`skills adopt ~/.claude/skills`。
-3. 对用户知道原始仓库的已纳管 skill，用 `skills set-source <skill> --git-url ... --subpath ...` 恢复更新链接。
+1. `projects show .`. If it says the project is not registered, run `projects add .` (tell the user it creates `.claude/skills`).
+2. `projects deploy . X --agent claude_code --dry-run`, then the same without `--dry-run`.
+3. If X is not in the library yet, install it first (`skills install`), without deploying it globally unless asked.
 
-### “更新全部”
+### "Save the skill I wrote in this repo to my library"
+
+1. `projects show .` and find its `relative_path` and `agent`.
+2. `projects import . <relative_path> --agent <agent> --dry-run`. If it is refused, report the paths (see the refusal table above).
+3. Run it without `--dry-run`.
+
+### "Pull in the skills already installed in my agent directories"
+
+1. `skills adopt ~/.claude/skills --dry-run` (and any other agent dirs the user mentions) — show the candidate list.
+2. After user confirms: `skills adopt ~/.claude/skills`.
+3. For any adopted skill where the user knows the original repo, restore the update link with `skills set-source <skill> --git-url ... --subpath ...`.
+
+### "Update everything"
 
 ```bash
-"$SM" skills check --all     # 查看哪些有上游变更
-"$SM" skills update --all    # 应用
+"$SM" skills check --all     # see what has upstream changes
+"$SM" skills update --all    # apply
 ```
 
-报告哪些 skill 实际刷新了（JSON 中 `refreshed: true`），哪些本来就是最新。
+Report which skills actually refreshed (`refreshed: true` in the JSON) vs which were already up-to-date.
 
-## 常见陷阱
+## Pitfalls
 
-- **安装成功但 agent 里看不到 skill** → install 默认只进库。用 `skills deploy <skill> --agent <key>`。
-- **预设归属变了但 agent 文件没变** → 归属只用于整理。用户同时要求可见时，随后执行 `presets deploy` 或 `skills deploy`。
-- **没有活动预设**只影响旧的 `skills sync` / `presets apply`；增量部署命令不需要它。
-- **纳管的 skill 无法从 git `update`** → `npx skills add` 与手动 `git clone` 不会留下来源元数据，因此 adopt 只能把它们当作 `local`。用 `skills set-source` 重新指向。这里**不要**用 `adopt --git-url`：adopt 只会创建新的库条目，而且失败得很*晚*——`--dry-run` 返回 `ok: true`，skill 落在 `skipped` 中，只有真正执行才报 `--git-url requires exactly one adoptable skill, found 0`。也**不要**先删除再重装——那会丢掉 skill id，以及随它的标签、预设归属和每个 agent 的部署。
-- 批量 remove、tag delete、preset delete、deploy 或 undeploy 之前先 `--dry-run`。`update` 之前先 `check`。
+- **Install succeeded but skill doesn't appear in the agent** → install defaults to library-only. Use `skills deploy <skill> --agent <key>`.
+- **Preset membership changed but agent files did not** → membership is organization only. Follow with `presets deploy` or `skills deploy` when the user also asked to make it visible.
+- **No active preset** only affects legacy `skills sync` / `presets apply`; additive deploy commands do not require one.
+- **Adopted skills can't be `update`d from git** → `npx skills add` and manual `git clone` don't leave source metadata, so adopt has to treat them as `local`. Re-point them with `skills set-source`. Do **not** reach for `adopt --git-url` here: adopt only ever creates new library entries, so on an already-adopted skill it refuses with `--git-url requires exactly one adoptable skill, found 0` (the `--dry-run` refuses the same way). Do **not** remove-then-reinstall either — that drops the skill id, and with it the tags, preset membership and every per-agent deployment.
+- **Deployed into a project but `skills status` does not show it** → expected. Project deployments are read with `projects show`.
+- **`projects ...` says "project not registered"** → run `projects add <path>` only if the user wants that folder managed.
+- Use `--dry-run` before bulk remove, tag delete, preset delete, deploy, or undeploy operations, including the `projects` ones. Use `check` before `update`.
