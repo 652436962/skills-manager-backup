@@ -71,7 +71,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e3c", ATTRS{idProduct}=="af01", MODE="06
 ## 固件升级
 
 - **版本判断**：`info` 输出含硬件版本与 **APP 版本**（升级改的是 APP 版本）。官方最新为 **V1.4**；V1.2 / V1.3 / V1.4 三档 `.atk` 固件见 `references/firmware-upgrade.md`。
-- **升级只能通过 Windows 上位机 `ATK-DP100.exe`**（.NET 4.0），需 **USB-A to USB-A** 数据线、设备 USB 口设为 **USBD 从机模式**、Type-C 供电。Linux 侧与逆向出的常规协议**都不含升级命令**，本 skill 无法刷固件。
+- **升级需官方上位机 `ATK-DP100.exe`**（.NET 4.0）：Windows 原生，或 Linux 下经 **deepin-wine10-stable / deepin-wine-builder** 等兼容层（2026-12-05 已实测在 Linux 上跑通并完成 V1.4 升级）。需 **USB-A to USB-A** 数据线、设备 USB 口设为 **USBD 从机模式**、Type-C 供电。本 skill 的常规控制协议**不含升级命令**，不能直接刷固件（但升级协议已实测还原，见下节）。
 - **升级收益**：APP ≥ 1.3 解锁反接保护与开机自动输出；`0x40` 系统参数由 6 字节变 8 字节。
 - **升级后验证**：`info` 看 APP 版本；`dp100.py --json settings` 看 `raw_len`（V1.2 = 6，V1.3+ = 8）与新增的 `reverse_protect` / `auto_output`。升级会重置预设组 0 设定值，但输出保持关闭。
 - **救砖**：拔 Type-C 与 A 口线 → 按住左键 → 插 A 口线 → 松手进 BOOT → 上位机重刷。"进不去菜单"要先刷 V1.2 再刷最新版。
