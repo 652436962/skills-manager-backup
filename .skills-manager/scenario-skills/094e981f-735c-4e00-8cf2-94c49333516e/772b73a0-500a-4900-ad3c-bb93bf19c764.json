@@ -6,7 +6,7 @@
   "tools": {
     "claude_code": true,
     "cline": true,
-    "codebuddy": true,
+    "codebuddy": false,
     "codex": true,
     "gemini_cli": true,
     "github_copilot": true,
