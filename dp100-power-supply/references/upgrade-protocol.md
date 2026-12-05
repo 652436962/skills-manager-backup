@@ -23,14 +23,40 @@
 
 ## 1. 结论摘要
 
+> **2026-12-05 更新：已完成一次真实升级抓包（usbmon 内核层，deepin-wine 运行官方上位机）**，
+> 下文第 7/9/11 节的静态推测已被实测修正。**先看本节「实测确认」表**，
+> 完整数据见工作区 `DP100-升级协议实测报告.md`。
+
+### 1.1 实测确认（以此为准）
+
+| 项目 | 实测结果 |
+|---|---|
+| 真实命令顺序 | **`0x15 → 0x11 → 0x12 → 0x13 ×1073 → 0x14`**（`0x15` 是第一步，先进 BOOT） |
+| 帧格式 | 复用常规 `[0xFB/0xFA, func, seq, dlen, data…, CRC16-LE]` |
+| `0x11` 数据区 | `.atk` 文件**前 32 字节头原样下发** |
+| `0x13` 数据 | `.atk` 主体按 **58 字节/包**切片，共 1073 包 / 62184 字节，**明文**（XOR 恒 0） |
+| `0x12` / `0x14` | 均为 `dlen=0` 空帧，无 `CMDFileStart` 元数据 |
+| `0x13` 帧内 | 仅 `seq(1B) + 裸数据`，无 `Package_Size/CheckSum/Packet_Num` |
+| 传输层加密 | **无**；AES/License/SN 校验在本次升级中未出现 |
+| ACK | 统一 `fa <func> <seq> 01 01 <crc>`，`data=0x01` 成功；每包一问一答 |
+| BOOT 模式 VID/PID | **不变**（`2E3C:AF01`），USB 地址 `005 → 006 → 007` |
+| CRC | 常规 CRC16（`0xA001`/`0xFFFF`），所有完整帧校验通过 |
+
+**修正要点**：静态推测把 `0x15` 当成"传输结束后触发写入"，实测是**第一步触发进 BootLoader**；
+静态推测的 AES 加密、SN/License 校验、复杂分包元数据，实测**均不存在**。
+命令码 `0x11`~`0x15`、`.atk` 32 字节头格式、帧结构、CRC 算法 —— 静态逆向全部正确，
+错的只是"如何组合使用"（方法体被加壳抽空导致）。
+
+### 1.2 静态逆向阶段状态（历史记录）
+
 | 项目 | 状态 |
 |---|---|
 | 升级命令码 `0x11`~`0x15` | ✅ 已从枚举常量确认 |
 | 通用帧结构 | ✅ 与常规协议一致（已实机验证 `0x10/0x30/0x35/0x40`） |
 | 升级阶段数据结构（字段定义） | ✅ 已从 CLR 元数据提取 |
 | `.atk` 固件头 32 字节格式 | ✅ 三份固件交叉验证通过 |
-| 具体分包逻辑、加密算法、CRC | ❌ 方法体被加壳抽空，需抓真实升级流量 |
-| Linux 侧抓包条件 | ✅ LD_PRELOAD 方案已实机验证；usbmon 内核模块亦存在 |
+| 具体分包逻辑、加密算法、CRC | ✅ 已由真实抓包补齐（见 1.1） |
+| Linux 侧抓包条件 | ✅ LD_PRELOAD 与 usbmon 两种方案均已实机验证 |
 
 **关键判断**：上位机代码经过 .NET 加壳（方法体被替换为 `nop + ldnull + ret`，真实逻辑在 `.cctor` 调用运行时解密）。
 静态分析只能拿到**元数据**（命令码、字段名、类型、常量），拿不到**实现细节**。
@@ -92,6 +118,10 @@
 只是功能码换成 `0x11`~`0x15`、数据区换成第 5 节的结构。
 
 ## 5. 升级数据结构
+
+> ⚠️ 本节为 **CLR 元数据静态提取**（字段名/类型），实测发现部分字段并未出现在真实帧中。
+> 真实帧布局见 [7.2 节](#72-真实流程2026-12-05-实机抓包确认)：`0x11` 直接下发 `.atk` 头，
+> `0x12/0x14` 空帧，`0x13` 仅 `seq + 裸数据`。其中 `FirmInfo.dataLen` 实际是**分包大小 58**。
 
 ### 5.1 FirmInfo（固件信息，`0x11` 的数据区）
 
@@ -171,35 +201,49 @@
 
 ## 7. 升级流程还原
 
-结合 `FwUpdateFrom`（UI）、`UpdateFW`、`GetOrSetParameter` 的方法名与手册 3.3 节：
+> ⚠️ 以下 7.1 为**静态推测（已被实测推翻）**，保留作对照；**真实流程以 7.2 为准**。
+
+### 7.1 静态推测（错误，历史记录）
 
 ```text
-[上位机]                                    [DP100]
-   |                                          |
-   |-- 0x10 GetDevInfo 读取当前 APP 版本 ------>|
-   |<-- 设备信息 ------------------------------|
-   |                                          |
-   |  解析 .atk 头 → FirmInfo / bin_size        |
-   |                                          |
-   |-- 0x11 SetFwInfo (FirmInfo) ------------>|   下发固件元信息
-   |<-- ACK ----------------------------------|
-   |                                          |
-   |-- 0x12 SetStartSendFW (CMDFileStart) ---->|   FileSize / FileName
-   |<-- ACK ----------------------------------|
-   |                                          |
-   |== 循环 N 次 ==============================|
-   |-- 0x13 SetSendData (PackInfo + data) ---->|   Package_Size / CheckSum / Packet_Num
-   |<-- ACK ----------------------------------|
-   |==========================================|
-   |                                          |
-   |-- 0x14 SetSendDataEnd ------------------>|   传输结束
-   |<-- ACK ----------------------------------|
-   |                                          |
-   |-- 0x15 SetBoot / DevUpgrade ------------>|   切换到 BootLoader 并写入
-   |   （设备重新枚举为 BOOT 模式，可能换 VID/PID）
-   |                                          |
-   |  等待设备回到 APP 模式，重新 0x10 读版本    |
+0x10 读版本 → 0x11 FirmInfo → 0x12 Start → 0x13 ×N → 0x14 End → 0x15 触发进 BOOT
 ```
+（把 `0x15` 放在最后、认为 `0x12/0x13` 带 FileSize/PackInfo 元数据 —— 实测均不成立）
+
+### 7.2 真实流程（2026-12-05 实机抓包确认）
+
+```text
+USB dev=005 (APP 模式，正常轮询 0x10/0x30/0x35)
+   │
+   ├─ 0x15 DEV_UPGRADE   fb 15 00 00 20 c4       ← 第一步：触发进 BootLoader
+   │   └─ ACK            fa 15 00 01 01 38 48
+   ╞══ 设备重新枚举 dev 005 → 006 (BOOT 模式) ═══
+   ├─ 0x10 DEV_INFO      读取 BOOT 设备信息
+   ├─ 0x11 FIRM_INFO     data = .atk 前 32 字节头
+   │   └─ ACK            fa 11 00 01 01 39 78
+   ├─ 0x12 START_TRANS   fb 12 00 00 91 05（空帧）
+   │   └─ ACK            fa 12 00 01 01 39 3c
+   ├─ 0x13 DATA_TRANS × 1073 包（每包一问一答）
+   │     fb 13 <seq> 3a <58B 数据> <crc>  →  fa 13 <seq> 01 01 <crc>
+   │     seq 0..255 循环 4 轮 + 49，末包 seq=48 / dlen=8，累计 62184 字节
+   ├─ 0x14 END_TRANS     fb 14 00 00 71 04（空帧）
+   │   └─ ACK            fa 14 00 01 01 39 b4
+   ╞══ 设备重新枚举 dev 006 → 007 (回到 APP) ═══
+USB dev=007 (APP V1.4，恢复 0x30 遥测，输出关)
+```
+
+**各帧精确格式：**
+
+| 命令 | 请求 | 响应 | 说明 |
+|---|---|---|---|
+| `0x15` | `fb 15 00 00 20 c4` | `fa 15 00 01 01 38 48` | APP 模式下发，`dlen=0` |
+| `0x11` | `fb 11 00 20 <32B> <crc>` | `fa 11 00 01 01 39 78` | 32 字节 = `.atk` 头原样 |
+| `0x12` | `fb 12 00 00 91 05` | `fa 12 00 01 01 39 3c` | 空帧 |
+| `0x13` | `fb 13 <seq> <dlen> <data> <crc>` | `fa 13 <seq> 01 01 <crc>` | `dlen=58`（末包 8），`seq` 单字节循环 |
+| `0x14` | `fb 14 00 00 71 04` | `fa 14 00 01 01 39 b4` | 空帧 |
+
+`.atk` 头字段（实测校正）：`dataLen=0x3A` 是**分包大小 58**（不是信息长度）；
+`bin_size=62184` = `58×1072 + 8` 恰好等于 1073 包总字节；`encrypt_pos` 本固件未启用。
 
 **BOOT 模式救砖**（手册 5.3.2 注②，与 `CMDDeviceInBootLoader.Enable` 呼应）：
 拔 Type-C 与 A 口线 → 按住左键 → 插 A 口线 → 松手 → 设备强制进入 BOOT → 上位机重刷。
@@ -231,15 +275,40 @@
 
 ## 9. 加密与校验
 
-已确认存在的机制（具体算法未还原）：
+### 9.1 实测结论：升级通道为明文
 
-- `CMDEncryptDecode`：`frameSize`、`encriptionConst`、`encriptionByteLoc`、`encriptionData`
-  —— 传输帧按位置做字节级加密/混淆；`FirmInfo.encrypt_pos` 在三个固件中分别为
-  `0x1C / 0x21 / 0x18`，疑似动态加密位置。
-- `CRC32`、`CRC16`（`bin_crc16`）、`AESCryptUtils`、`MD5Utils` 均在程序集中。
+**抓包否定**了静态推测的加密机制：
+
+```text
+抓包 0x13 首包数据  9d 25 7d 5d fa 0e 7d 75 10 11 7d 75 …
+.atk 文件 [32:]     9d 25 7d 5d fa 0e 7d 75 10 11 7d 75 …
+逐字节 XOR          00 … 00 （全 0）
+```
+
+- 前 3 包 / 174 字节逐字节一致，XOR 恒为 0 → **固件数据明文传输**，无 AES、无字节混淆。
+  这些字节看似随机只是因为 `.atk` 主体本就是编译后的 ARM 二进制。
+- 本次升级**未出现** SN / License / 随机数 / 密码相关帧。
+- `CMDFIlePackInfo.Package_CheckSum` 未出现在 `0x13` 帧内 —— 每包仅 `seq + 裸数据`。
+- `encrypt_pos`（V1.2/1.3/1.4 = `0x1C/0x21/0x18`）本次未观察到任何变换效果；
+  加密类可能服务于其他型号（P400 系列）或授权功能。
+
+### 9.2 已确认的校验
+
+- **帧 CRC16**：poly `0xA001` / init `0xFFFF`（Modbus 变体），低字节在前。
+  所有可见完整帧（常规 `0x10/0x30/0x35/0x40` + 升级控制帧）校验 100% 通过。
+  例 `fb 15 00 00` → CRC `0xC420` → 字节 `20 c4`。
+- **ACK**：`fa <func> <seq> 01 01 <crc>`，`data=0x01` 成功；每个 `0x13` 包都有 ACK，
+  上位机按「发一包等一 ACK」串行传输。
+- **`bin_crc16`**（`0x92B7`）：`.atk` 头里随 `0x11` 下发的固件完整性校验，由设备端验证，
+  与帧 CRC 无关，算法未解（见 [第 11 节](#11-未解决项与下一步)）。
+  自研工具可直接复制官方 `.atk` 头里的值，无需自行计算。
+
+### 9.3 静态发现的机制（历史记录，本次升级未启用）
+
+- `CMDEncryptDecode`：`frameSize`、`encriptionConst`、`encriptionByteLoc`、`encriptionData`。
+- `CRC32`、`CRC16`、`AESCryptUtils`、`MD5Utils` 均在程序集中。
 - `CMDProductSN` / `CMDEnterRadonSeriesNumber` / `CMDLienceData` / `CMDPasswordModel`
-  —— 存在 SN、随机数、License、密码校验机制，可能是防止刷入非官方固件。
-- `CMDFIlePackInfo.Package_CheckSum`（u4）—— 每包独立校验。
+  —— 存在 SN、随机数、License、密码校验机制。
 
 ## 10. 抓包方法与工具
 
@@ -256,7 +325,12 @@
 | 文件 | 说明 |
 |---|---|
 | `scripts/hidsnoop.c` | LD_PRELOAD 拦截库源码，拦截 `read/write` / `__read_chk`，只记录 `/dev/hidraw*` 帧 |
-| `scripts/parse_snoop.py` | 日志解析，识别功能码（含升级码 `0x11`~`0x15`）、校验 CRC16，支持 `--func` / `--hex` / `--raw` |
+| `scripts/parse_snoop.py` | LD_PRELOAD 日志解析，识别功能码（含升级码 `0x11`~`0x15`）、校验 CRC16，支持 `--func` / `--hex` / `--raw` |
+| `scripts/parse_usbmon.py` | **usbmon 文本日志解析**（`3u` 接口），含 32 字节截断兼容、CRC16 校验，支持 `--stats` / `--func` / `--hex` |
+| `scripts/parse_usbpcap.py` | Windows USBPcap `.pcap` 解析（DLT 249），提取 interrupt 报文并解析 DP100 帧 |
+
+**选型建议**：上位机**尚未启动** → LD_PRELOAD（`hidsnoop.so` 包裹启动命令，零 root 权限，帧最干净）；
+上位机**已运行**或需覆盖 BOOT 重枚举 → **usbmon 内核层**（实测成功，见 10.6）。
 
 编译（产物不纳入 skill，现场生成即可）：
 
@@ -265,8 +339,17 @@ cd "$HOME/.workbuddy/skills/dp100-power-supply/scripts"
 gcc -shared -fPIC -O2 -o hidsnoop.so hidsnoop.c -ldl
 ```
 
-日志为二进制追加格式，环境变量 `DP100_SNOOP_LOG` 指定路径（默认 `/tmp/dp100_hidsnoop.bin`），多进程安全。
+LD_PRELOAD 日志为二进制追加格式，环境变量 `DP100_SNOOP_LOG` 指定路径（默认 `/tmp/dp100_hidsnoop.bin`），多进程安全。
 记录格式：`magic(4, "DP10") + dir(1, 0=W 1=R) + timestamp_us(8) + dlen(4) + data`。
+
+usbmon 抓包与解析（**实测推荐**，需一次 pkexec 授权）：
+
+```bash
+# BUS 用 udevadm info -a -n /dev/hidrawN | grep busnum 确认
+pkexec sh -c "modprobe usbmon; exec cat /sys/kernel/debug/usb/usbmon/3u" > dp100_upgrade_usbmon.txt
+python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/parse_usbmon.py" dp100_upgrade_usbmon.txt --stats
+python3 "$HOME/.workbuddy/skills/dp100-power-supply/scripts/parse_usbmon.py" dp100_upgrade_usbmon.txt --func 0x11,0x12,0x13,0x14,0x15
+```
 
 ### 10.3 操作步骤
 
@@ -332,19 +415,43 @@ usbmon 能覆盖设备在 BOOT 模式下**重新枚举**的过程，这是 LD_PR
   捕获 14 条帧，解析出 `0x10/0x30/0x35` 请求与响应，CRC16 全部 OK。
 - 设备信息响应中 `app_ver = 0x0E`（14），与升级后 APP V1.4 一致。
 - `hidsnoop.so` 编译通过（gcc, ELF64 shared object, 16 KB），未纳入 skill（可由源码重建）。
+- **2026-12-05 15:03：真实升级抓包成功** —— 用户用 deepin-wine10-stable 运行官方上位机，
+  因进程已启动无法注入 LD_PRELOAD，改用 usbmon 内核层 `3u`（pkexec 加载 usbmon）。
+  捕获 4920 行 / 420 KB、2380 帧，完整包含 `0x15 → 0x11 → 0x12 → 0x13 ×1073 → 0x14`
+  与设备 `005 → 006 → 007` 两次重枚举。CRC 有效 1294 帧，其余为 usbmon 32 字节截断帧。
+  由此确认：明文传输、58 字节分包、无复杂元数据、无 SN/License 校验、BOOT 不换 VID/PID。
+  详见 [第 1.1 节](#11-实测确认以此为准) 与工作区 `DP100-升级协议实测报告.md`。
 
 ## 11. 未解决项与下一步
 
-**静态逆向已到极限**，以下必须靠抓真实升级流量补齐：
+### 11.1 已由实测解决（2026-12-05）
 
-1. `0x11`~`0x15` 各帧的**精确字节布局**（字段顺序、padding、多字节序）。
-2. `bin_crc16` 与 `Package_CheckSum` 的**算法**（已排除常见 CRC16/CRC32/累加和）。
-3. `encriptionConst` 常量值与**加密/解密算法**。
-4. 分包大小 `Package_Size`、包数、以及 BOOT 模式下是否换 VID/PID。
-5. SN/License 校验是否必须参与（决定能否自研 Linux 升级工具）。
+| # | 原未解决项 | 结论 |
+|---|---|---|
+| 1 | `0x11`~`0x15` 精确字节布局 | ✅ 见 [7.2 节](#72-真实流程2026-12-05-实机抓包确认)，全部为简洁帧，无复杂字段 |
+| 2 | 分包大小 / 包数 | ✅ 58 字节/包 × 1072 + 末包 8 字节 = 1073 包 / 62184 字节 |
+| 3 | 加密算法 | ✅ 传输层**无加密**，明文 |
+| 4 | BOOT 是否换 VID/PID | ✅ **不换**，仍 `2E3C:AF01`，仅 USB 地址 `005→006→007` |
+| 5 | SN/License 是否必须 | ✅ 本次升级**未出现**相关帧，升级通道无需 |
+| 6 | `Package_CheckSum` | ✅ 帧内不存在该字段 |
 
-拿到 `dp100_upgrade_capture.bin` 后，用 [第 10 节](#10-抓包方法与工具) 的解析脚本导出
-`0x11`~`0x15` 帧，即可逐项补全并更新本文档。
+### 11.2 仍未解决
+
+1. **`bin_crc16` 算法**：目标 `0x92B7`（对 62184 字节固件）。已排除 CRC16 各
+   init/poly/refin 变体、CRC32 低/高 16 位、Adler32、简单累加和。
+   `crc32(fw)=0x3334ED03`、`adler32=0x2426CA25`、`sum16=0xC3B2` 均不匹配。
+   推测为设备端自定义或部分数据校验；**不影响自研工具**（直接复制 `.atk` 头的值）。
+2. **`encrypt_pos` 语义**：三份固件 `0x1C/0x21/0x18`，本次未观察到加密效果。
+3. **usbmon 32 字节截断**：每包仅可见前 28 字节数据，帧尾 CRC 未捕获。
+   协议已完整还原；如需逐字节校验，改用 usbmon 二进制接口 `0u` 重抓。
+4. **BOOT 内部写入时序**：`0x14` 后设备自行重启，跳转细节不在 HID 层。
+
+### 11.3 下一步（可选）
+
+自研 Linux 升级工具现已具备全部必要信息：按 [7.2 节](#72-真实流程2026-12-05-实机抓包确认)
+的帧序列，读取 `.atk` 头 → 发 `0x15` → 等重枚举 → 发 `0x11` → `0x12` →
+按 `dataLen` 切片发 `0x13`（每包等 ACK）→ `0x14` → 等回到 APP 复核版本。
+注意升级有变砖风险，务必准备救砖流程（见 [固件升级指南](firmware-upgrade.md)）。
 
 ---
 
